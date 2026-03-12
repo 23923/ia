@@ -1,0 +1,486 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Bird Note AI — KB Manager</title>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
+    <link href="{{ url_for('static', filename='css/app.css') }}" rel="stylesheet">
+</head>
+<body>
+
+<div class="app-layout">
+
+    <!-- ══ Sidebar ══ -->
+    <aside class="app-sidebar" id="appSidebar">
+
+        <!-- Brand -->
+        <div class="sidebar-brand">
+            <div class="brand-icon-wrap">
+                <i class="bi bi-cpu-fill"></i>
+            </div>
+            <div class="brand-text">
+                <div class="brand-name">Bird Note AI</div>
+                <div class="brand-sub">Knowledge Base</div>
+            </div>
+        </div>
+
+        <!-- Nav -->
+        <nav class="sidebar-nav">
+            <div class="nav-item active" id="nav-explorer" onclick="setPanel('explorer')">
+                <i class="bi bi-folder2"></i>
+                <span>Explorateur</span>
+            </div>
+            <div class="nav-item" id="nav-search" onclick="setPanel('search')">
+                <i class="bi bi-search"></i>
+                <span>Rechercher</span>
+            </div>
+        </nav>
+
+        <div class="sidebar-divider"></div>
+
+        <!-- Collections panel -->
+        <div class="sidebar-panel active" id="panel-explorer">
+            <div class="panel-header">
+                <span class="panel-title">Collections</span>
+                <div class="panel-actions">
+                    <button class="icon-btn" title="Rafraîchir" onclick="loadCollections()">
+                        <i class="bi bi-arrow-clockwise"></i>
+                    </button>
+                    <button class="icon-btn icon-btn-primary" title="Nouvelle collection"
+                            onclick="showNewCollectionModal()">
+                        <i class="bi bi-plus-lg"></i>
+                    </button>
+                </div>
+            </div>
+            <div class="collections-tree" id="collectionsList"></div>
+        </div>
+
+        <!-- Search panel -->
+        <div class="sidebar-panel" id="panel-search" style="display:none">
+            <div class="panel-header">
+                <span class="panel-title">Rechercher</span>
+            </div>
+            <div class="search-box-wrap">
+                <i class="bi bi-search search-box-icon"></i>
+                <input type="text" id="searchInput" class="search-box-input"
+                       placeholder="Nom de fichier..." oninput="doSearch(this.value)">
+            </div>
+            <div id="searchResults" class="search-results-list"></div>
+        </div>
+
+        <!-- Sidebar footer -->
+        <div class="sidebar-footer">
+            <div class="status-pill" id="statusPill">
+                <span class="status-dot" id="statusDot"></span>
+                <span id="statusText">Connexion...</span>
+            </div>
+            <div class="footer-actions">
+                <button class="footer-btn" onclick="repairFiles()" title="Réparer">
+                    <i class="bi bi-wrench-adjustable"></i>
+                </button>
+                <button class="footer-btn" onclick="syncAll()" title="Synchroniser">
+                    <i class="bi bi-arrow-repeat"></i>
+                </button>
+                <button class="footer-btn" onclick="window.open('http://localhost:3000','_blank')"
+                        title="Open-WebUI">
+                    <i class="bi bi-box-arrow-up-right"></i>
+                </button>
+                <button class="footer-btn footer-btn-danger" onclick="window.location='/logout'"
+                        title="Déconnecter">
+                    <i class="bi bi-power"></i>
+                </button>
+            </div>
+        </div>
+    </aside>
+
+    <!-- ══ Main ══ -->
+    <main class="app-main">
+
+        <!-- Top bar -->
+        <div class="app-topbar">
+            <div class="topbar-left">
+                <div class="topbar-breadcrumb" id="topbarBreadcrumb">
+                    <i class="bi bi-house text-muted me-2" style="font-size:12px"></i>
+                    <span class="tb-crumb-item active">Accueil</span>
+                </div>
+            </div>
+            <div class="topbar-right">
+                <div class="topbar-collection-badge" id="topbarColBadge" style="display:none">
+                    <i class="bi bi-folder2-open"></i>
+                    <span id="topbarColName">—</span>
+                </div>
+                <a href="http://localhost:3000" target="_blank" class="topbar-btn">
+                    <i class="bi bi-box-arrow-up-right me-1"></i>Open-WebUI
+                </a>
+                <a href="/logout" class="topbar-btn topbar-btn-danger">
+                    <i class="bi bi-power me-1"></i>Quitter
+                </a>
+            </div>
+        </div>
+
+        <!-- Content area -->
+        <div class="content-area" id="contentArea">
+
+            <!-- ▸ VIEW: Welcome ──────────────────────────────── -->
+            <div id="view-welcome" class="view-panel active">
+                <div class="welcome-hero">
+                    <div class="welcome-glow-orb orb-1"></div>
+                    <div class="welcome-glow-orb orb-2"></div>
+                    <div class="welcome-center">
+                        <div class="welcome-logo-ring">
+                            <i class="bi bi-cpu-fill"></i>
+                        </div>
+                        <h1 class="welcome-title">Bird Note AI</h1>
+                        <p class="welcome-subtitle">Importez, organisez et synchronisez vos documents · Intelligence Artificielle</p>
+                        <div class="welcome-cards">
+                            <div class="wcard" onclick="showNewCollectionModal()">
+                                <div class="wcard-icon"><i class="bi bi-folder-plus"></i></div>
+                                <div class="wcard-label">Nouvelle collection</div>
+                                <div class="wcard-desc">Organiser vos documents</div>
+                            </div>
+                            <div class="wcard" onclick="window.open('http://localhost:3000','_blank')">
+                                <div class="wcard-icon"><i class="bi bi-robot"></i></div>
+                                <div class="wcard-label">Open-WebUI</div>
+                                <div class="wcard-desc">Interroger l'IA</div>
+                            </div>
+                            <div class="wcard" onclick="syncAll()">
+                                <div class="wcard-icon"><i class="bi bi-arrow-repeat"></i></div>
+                                <div class="wcard-label">Synchroniser</div>
+                                <div class="wcard-desc">Mettre à jour l'index</div>
+                            </div>
+                        </div>
+                        <div id="welcomeStats" class="welcome-stats"></div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- ▸ VIEW: Collection ───────────────────────────── -->
+            <div id="view-collection" class="view-panel" style="display:none">
+
+                <!-- Collection header -->
+                <div class="col-header">
+                    <div class="col-header-left">
+                        <div class="col-header-icon">
+                            <i class="bi bi-folder2-open"></i>
+                        </div>
+                        <div>
+                            <div class="col-header-title" id="colTitle">Collection</div>
+                            <div class="col-header-desc" id="colDesc"></div>
+                            <nav id="colBreadcrumb" class="col-breadcrumb" style="display:none"></nav>
+                        </div>
+                    </div>
+                    <div class="col-header-actions">
+                        <button class="action-btn" onclick="showNewCollectionModal(currentCollection)">
+                            <i class="bi bi-folder-plus"></i>
+                            <span>Sous-dossier</span>
+                        </button>
+                        <button class="action-btn action-btn-danger" onclick="deleteCurrentCollection()">
+                            <i class="bi bi-trash3"></i>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Import section -->
+                <div class="import-section">
+                    <div class="import-dual-row">
+
+                        <!-- Drive Sync -->
+                        <div class="url-import-card url-import-card-drive import-card-flex">
+                            <div class="uic-icon uic-icon-drive"><i class="bi bi-cloud-arrow-down-fill"></i></div>
+                            <div class="uic-body">
+                                <h6 class="uic-title">Synchronisation Google Drive</h6>
+                                <p class="uic-desc">Lien de dossier public — sync <strong>automatique toutes les 20 min</strong>.</p>
+                                <div class="url-input-group">
+                                    <input type="url" id="drive-link-input" class="url-text-input"
+                                           placeholder="https://drive.google.com/drive/folders/..."
+                                           onkeydown="if(event.key==='Enter') saveDriveLink()">
+                                    <button class="btn-primary-pill btn-drive" id="btn-save-drive-link" onclick="saveDriveLink()">
+                                        <i class="bi bi-floppy me-1"></i>Enregistrer
+                                    </button>
+                                </div>
+                                <div id="drive-sync-status" class="drive-status-row" style="display:none">
+                                    <span class="drive-status-badge">
+                                        <i class="bi bi-check-circle-fill text-success me-1"></i>
+                                        <span id="drive-status-text">Lien enregistré</span>
+                                    </span>
+                                    <div class="drive-status-actions">
+                                        <button class="btn-sync-now" id="btn-sync-now" onclick="triggerDriveSync()">
+                                            <i class="bi bi-arrow-repeat me-1"></i>Synchroniser maintenant
+                                        </button>
+                                        <button class="btn-drive-clear" onclick="clearDriveLink()" title="Supprimer le lien Drive">
+                                            <i class="bi bi-x-lg"></i>
+                                        </button>
+                                    </div>
+                                </div>
+                                <small class="uic-note">
+                                    <i class="bi bi-shield-check me-1"></i>Partage « Tout le monde avec le lien »
+                                    &nbsp;&bull;&nbsp;
+                                    <strong>PDF &bull; Word (.docx) &bull; TXT</strong>
+                                </small>
+                            </div>
+                        </div>
+
+                        <!-- Upload local -->
+                        <div class="url-import-card import-card-flex" style="border-left:3px solid var(--accent)">
+                            <div class="uic-icon"><i class="bi bi-upload"></i></div>
+                            <div class="uic-body">
+                                <h6 class="uic-title">Importer des fichiers</h6>
+                                <p class="uic-desc">Glissez-déposez ou sélectionnez depuis votre machine.</p>
+                                <div id="dropZone" class="drop-zone drop-zone-compact"
+                                     onclick="document.getElementById('fileInput').click()">
+                                    <div class="dzc-inner">
+                                        <i class="bi bi-cloud-upload dzc-icon"></i>
+                                        <span class="dzc-text">Cliquer ou glisser des fichiers</span>
+                                    </div>
+                                    <input type="file" id="fileInput" multiple hidden>
+                                </div>
+                                <small class="uic-note" style="margin-top:6px">
+                                    <i class="bi bi-folder2 me-1"></i>
+                                    <span class="dz-link" style="cursor:pointer" onclick="event.stopPropagation();document.getElementById('folderInput').click()">
+                                        Importer un dossier
+                                    </span>
+                                    <input type="file" id="folderInput" webkitdirectory multiple hidden>
+                                    &nbsp;&bull;&nbsp;PDF, DOCX, TXT, MD, XLSX, CSV...
+                                </small>
+                            </div>
+                        </div>
+
+                    </div>
+                </div>
+
+                <!-- Files section -->
+                <div class="files-section">
+                    <div class="files-section-header">
+                        <div class="fsh-left">
+                            <h6 class="fsh-title">
+                                <i class="bi bi-files me-2"></i>Fichiers indexés
+                            </h6>
+                            <span class="file-count-badge" id="fileCount">0</span>
+                        </div>
+                        <div id="selectionBar" style="display:none" class="fsh-right">
+                            <label class="check-all-label">
+                                <input type="checkbox" id="selectAllChk" onchange="toggleSelectAll(this.checked)">
+                                <span>Tout sélectionner</span>
+                            </label>
+                            <button id="btnDeleteSelected" class="btn-delete-sel" style="display:none"
+                                    onclick="deleteSelected()">
+                                <i class="bi bi-trash3 me-1"></i>
+                                Supprimer <span class="del-count">(<span id="selectedCount">0</span>)</span>
+                            </button>
+                        </div>
+                    </div>
+                    <div id="filesList" class="files-grid"></div>
+                    <div id="filesEmpty" class="files-empty-state" style="display:none">
+                        <div class="empty-icon"><i class="bi bi-inbox"></i></div>
+                        <p class="empty-title">Aucun fichier dans cette collection</p>
+                        <p class="empty-sub">Enregistrez un lien Google Drive ou utilisez le glisser-déposer de fichiers</p>
+                    </div>
+                </div>
+
+            </div><!-- /view-collection -->
+
+
+
+        </div><!-- /content-area -->
+    </main>
+
+</div><!-- /app-layout -->
+
+<!-- Spinner overlay -->
+<div class="loading-overlay" id="loading" style="display:none">
+    <div class="loading-card">
+        <div class="loading-spinner"></div>
+        <p id="loadingText">Traitement en cours...</p>
+    </div>
+</div>
+
+<!-- Toast container -->
+<div class="toast-stack" id="toasts"></div>
+
+<!-- New Collection Modal -->
+<div class="modal fade" id="newColModal" tabindex="-1">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content pro-modal">
+            <div class="pro-modal-header">
+                <div class="pro-modal-icon"><i class="bi bi-folder-plus"></i></div>
+                <div>
+                    <h5 class="pro-modal-title" id="newColModalLabel">Nouvelle collection</h5>
+                    <p class="pro-modal-sub">Créer un espace pour organiser vos documents</p>
+                </div>
+                <button type="button" class="pro-modal-close" data-bs-dismiss="modal">
+                    <i class="bi bi-x-lg"></i>
+                </button>
+            </div>
+            <div class="pro-modal-body">
+                <input type="hidden" id="newColParent" value="">
+                <div class="pro-field">
+                    <label class="pro-label">
+                        <i class="bi bi-tag me-1"></i>Nom de la collection
+                    </label>
+                    <input type="text" class="pro-input" id="newColName"
+                           placeholder="Ex: Documentation, FAQ, Procédures..."
+                           onkeydown="if(event.key==='Enter') createCollection()">
+                </div>
+                <div class="pro-field">
+                    <label class="pro-label">
+                        <i class="bi bi-chat-text me-1"></i>Description <span class="pro-optional">(optionnel)</span>
+                    </label>
+                    <input type="text" class="pro-input" id="newColDesc"
+                           placeholder="Brève description de cette collection">
+                </div>
+            </div>
+            <div class="pro-modal-footer">
+                <button class="pro-btn-cancel" data-bs-dismiss="modal">Annuler</button>
+                <button class="pro-btn-confirm" onclick="createCollection()">
+                    <i class="bi bi-folder-plus me-1"></i>Créer la collection
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Rename Collection Modal -->
+<div class="modal fade" id="renameColModal" tabindex="-1">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content pro-modal">
+            <div class="pro-modal-header">
+                <div class="pro-modal-icon"><i class="bi bi-pencil-square"></i></div>
+                <div>
+                    <h5 class="pro-modal-title">Renommer la collection</h5>
+                    <p class="pro-modal-sub" id="renameColOldPath"></p>
+                </div>
+                <button type="button" class="pro-modal-close" data-bs-dismiss="modal">
+                    <i class="bi bi-x-lg"></i>
+                </button>
+            </div>
+            <div class="pro-modal-body">
+                <div class="pro-field">
+                    <label class="pro-label"><i class="bi bi-tag me-1"></i>Nouveau nom</label>
+                    <input type="text" class="pro-input" id="renameColNewName"
+                           placeholder="nouveau-nom"
+                           onkeydown="if(event.key==='Enter') doRenameCollection()">
+                </div>
+            </div>
+            <div class="pro-modal-footer">
+                <button class="pro-btn-cancel" data-bs-dismiss="modal">Annuler</button>
+                <button class="pro-btn-confirm" onclick="doRenameCollection()">
+                    <i class="bi bi-check-lg me-1"></i>Renommer
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- View File Modal -->
+<div class="modal fade" id="viewFileModal" tabindex="-1">
+    <div class="modal-dialog modal-dialog-centered modal-xl">
+        <div class="modal-content pro-modal">
+            <div class="pro-modal-header">
+                <div class="pro-modal-icon"><i class="bi bi-eye"></i></div>
+                <div>
+                    <h5 class="pro-modal-title" id="viewFileModalLabel">Consulter le fichier</h5>
+                    <p class="pro-modal-sub" id="viewFileModalSub">Lecture seule</p>
+                </div>
+                <button type="button" class="pro-modal-close" data-bs-dismiss="modal">
+                    <i class="bi bi-x-lg"></i>
+                </button>
+            </div>
+            <div class="pro-modal-body" style="padding:0">
+                <div id="viewFileLoading" style="padding:2rem;text-align:center">
+                    <div class="spinner-border spinner-border-sm text-secondary"></div>
+                    <span style="margin-left:.5rem;font-size:13px;color:#858585">Chargement...</span>
+                </div>
+                <pre id="viewFileContent"
+                     style="display:none;margin:0;padding:1.5rem;min-height:400px;max-height:65vh;
+                            overflow:auto;font-family:'JetBrains Mono',monospace;font-size:13px;
+                            line-height:1.6;white-space:pre-wrap;word-break:break-word;
+                            background:#1e1e2e;color:#cdd6f4;border-radius:0 0 12px 12px"></pre>
+            </div>
+            <div class="pro-modal-footer">
+                <button class="pro-btn-cancel" data-bs-dismiss="modal">Fermer</button>
+                <button class="pro-btn-confirm" onclick="switchToEditFromView()">
+                    <i class="bi bi-pencil me-1"></i>Modifier
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Rename File Modal -->
+<div class="modal fade" id="renameFileModal" tabindex="-1">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content pro-modal">
+            <div class="pro-modal-header">
+                <div class="pro-modal-icon"><i class="bi bi-input-cursor-text"></i></div>
+                <div>
+                    <h5 class="pro-modal-title">Renommer le fichier</h5>
+                    <p class="pro-modal-sub" id="renameFileOldName"></p>
+                </div>
+                <button type="button" class="pro-modal-close" data-bs-dismiss="modal">
+                    <i class="bi bi-x-lg"></i>
+                </button>
+            </div>
+            <div class="pro-modal-body">
+                <div class="pro-field">
+                    <label class="pro-label"><i class="bi bi-tag me-1"></i>Nouveau nom</label>
+                    <input type="text" class="pro-input" id="renameFileNewName"
+                           placeholder="nouveau-nom.txt"
+                           onkeydown="if(event.key==='Enter') doRenameFile()">
+                </div>
+            </div>
+            <div class="pro-modal-footer">
+                <button class="pro-btn-cancel" data-bs-dismiss="modal">Annuler</button>
+                <button class="pro-btn-confirm" onclick="doRenameFile()">
+                    <i class="bi bi-check-lg me-1"></i>Renommer
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Edit File Modal -->
+<div class="modal fade" id="editFileModal" tabindex="-1">
+    <div class="modal-dialog modal-dialog-centered modal-xl">
+        <div class="modal-content pro-modal">
+            <div class="pro-modal-header">
+                <div class="pro-modal-icon"><i class="bi bi-pencil-square"></i></div>
+                <div>
+                    <h5 class="pro-modal-title" id="editFileModalLabel">Modifier le fichier</h5>
+                    <p class="pro-modal-sub" id="editFileModalSub">Édition en cours...</p>
+                </div>
+                <button type="button" class="pro-modal-close" data-bs-dismiss="modal">
+                    <i class="bi bi-x-lg"></i>
+                </button>
+            </div>
+            <div class="pro-modal-body" style="padding:0">
+                <div id="editFileConvertBanner" style="display:none;padding:.6rem 1rem;background:#1e3a5f;border-bottom:1px solid #264d7a;font-size:12px;color:#7eb8f7">
+                    <i class="bi bi-info-circle me-1"></i>
+                    Texte extrait du fichier binaire (lecture seule de l'original).
+                    En enregistrant, une copie <strong>.txt</strong> sera créée et indexée à la place.
+                </div>
+                <div id="editFileLoading" style="padding:2rem;text-align:center">
+                    <div class="spinner-border spinner-border-sm text-secondary"></div>
+                    <span style="margin-left:.5rem;font-size:13px;color:#858585">Chargement...</span>
+                </div>
+                <textarea id="editFileContent"
+                          class="code-editor"
+                          style="display:none;min-height:450px;border-radius:0 0 12px 12px;border:none;resize:vertical"
+                          placeholder="Contenu du fichier..."></textarea>
+            </div>
+            <div class="pro-modal-footer">
+                <button class="pro-btn-cancel" data-bs-dismiss="modal">Annuler</button>
+                <button class="pro-btn-confirm" onclick="saveEditFile()">
+                    <i class="bi bi-floppy me-1"></i>Enregistrer &amp; Ré-indexer
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+<script src="{{ url_for('static', filename='js/app.js') }}"></script>
+</body>
+</html>

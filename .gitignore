@@ -1,0 +1,13 @@
+# Credentials — ne jamais committer
+.env
+
+# Données persistantes
+backend/data/
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+
+# Docker
+*.log

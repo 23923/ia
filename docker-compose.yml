@@ -1,0 +1,167 @@
+
+services:
+
+  # ── 1. Moteur LLM local ───────────────────────────────────────────────────
+  ollama:
+    image: ollama/ollama:latest
+    container_name: ollama
+    restart: unless-stopped
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollama_data:/root/.ollama
+    environment:
+      - OLLAMA_NUM_PARALLEL=1
+      - OLLAMA_MAX_LOADED_MODELS=2   # nomic-embed-text + kb-assistant en RAM simultanément
+      - OLLAMA_NUM_THREADS=16       # nb de cœurs physiques
+      - OLLAMA_KEEP_ALIVE=-1
+      - OLLAMA_NUM_BATCH=128         # batch faible = 1er token rapide sur CPU
+      - OLLAMA_NUM_CTX=3072          # contexte suffisant pour RAG 3×500 tokens
+      - OLLAMA_NUM_PREDICT=256       # 256÷20tok/s = 13sec max, suffisant pour RAG
+      - OLLAMA_KV_CACHE_TYPE=q4_0    # cache léger idéal CPU
+      - OLLAMA_MMAP=1                # chargement modèle par mmap
+    deploy:
+      resources:
+        limits:
+          memory: 6g                 # qwen2.5:3b ~2GB + marges
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+
+  # ── 2. Téléchargement automatique des modèles ─────────────────────────────
+  ollama-init:
+    image: ollama/ollama:latest
+    container_name: ollama-init
+    restart: "no"
+    volumes:
+      - ollama_data:/root/.ollama
+    environment:
+      - OLLAMA_HOST=ollama:11434
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        echo '>>> Attente du demarrage de Ollama...'
+        until ollama list > /dev/null 2>&1; do sleep 3; done
+        ollama pull nomic-embed-text
+        ollama pull qwen2.5:3b
+        echo '>>> Creation du modele kb-assistant...'
+        echo 'FROM qwen2.5:3b'                                                > /tmp/Modelfile
+        echo 'SYSTEM """'                                                     >> /tmp/Modelfile
+        echo 'LANGUAGE RULE (highest priority):'                              >> /tmp/Modelfile
+        echo 'Always reply in the SAME language as the user message.'         >> /tmp/Modelfile
+        echo 'French -> French. Arabic -> Arabic. English -> English.'        >> /tmp/Modelfile
+        echo 'Never default to English.'                                      >> /tmp/Modelfile
+        echo 'DOCUMENT RULE: answer ONLY using context provided. Never invent.'>> /tmp/Modelfile
+        echo 'FORMAT RULE: 2-4 sentences max.'                                >> /tmp/Modelfile
+        echo '"""'                                                            >> /tmp/Modelfile
+        echo 'PARAMETER temperature 0.05'                                     >> /tmp/Modelfile
+        echo 'PARAMETER top_k 15'                                             >> /tmp/Modelfile
+        echo 'PARAMETER top_p 0.8'                                            >> /tmp/Modelfile
+        echo 'PARAMETER num_ctx 3072'                                         >> /tmp/Modelfile
+        echo 'PARAMETER num_predict 256'                                      >> /tmp/Modelfile
+        echo 'PARAMETER repeat_penalty 1.1'                                   >> /tmp/Modelfile
+        ollama create kb-assistant -f /tmp/Modelfile
+        echo '>>> Warmup modeles en RAM...'
+        ollama run nomic-embed-text '' 2>/dev/null || true
+        ollama run kb-assistant 'ok' 2>/dev/null || true
+        echo '>>> Modeles prets.'
+    depends_on:
+      ollama:
+        condition: service_healthy
+
+  # ── 3. Base vectorielle ───────────────────────────────────────────────────
+  chromadb:
+    image: chromadb/chroma:latest
+    container_name: chromadb
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    volumes:
+      - chroma_data:/data             # chemin réel où ChromaDB écrit chroma.sqlite3
+    environment:
+      - IS_PERSISTENT=TRUE
+      - ANONYMIZED_TELEMETRY=FALSE
+    deploy:
+      resources:
+        limits:
+          memory: 512m
+
+  # ── 4. Interface Web (chatbot + backoffice) ───────────────────────────────
+  open-webui:
+    image: ghcr.io/open-webui/open-webui:main
+    container_name: open-webui
+    restart: unless-stopped
+    ports:
+      - "3000:8080"
+    volumes:
+      - open_webui_data:/app/backend/data
+    environment:
+      # Ollama
+      - OLLAMA_BASE_URL=http://ollama:11434
+      # ChromaDB
+      - VECTOR_DB=chroma
+      - CHROMA_HTTP_HOST=chromadb
+      - CHROMA_HTTP_PORT=8000
+      - CHROMA_TENANT=default_tenant
+      - CHROMA_DATABASE=default_database
+      # Embeddings RAG
+      - RAG_EMBEDDING_ENGINE=ollama
+      - RAG_EMBEDDING_MODEL=nomic-embed-text
+      - RAG_OLLAMA_BASE_URL=http://ollama:11434
+      - RAG_CHUNK_SIZE=2000             # chunk grand = 1 fichier court = 1 chunk entier
+      - RAG_CHUNK_OVERLAP=150
+      - RAG_TOP_K=20                  # fallback ; owui_sync_top_k() l'ajuste dynamiquement
+      - RAG_FULL_CONTEXT=true           # passe TOUS les chunks au modèle
+      - ENABLE_RAG_HYBRID_SEARCH=true   # sémantique + lexical
+      - RAG_RELEVANCE_THRESHOLD=0.0     # pas de filtre de pertinence
+      # Tâches secondaires
+      - ENABLE_TAGS_GENERATION=false   # économise 1 appel LLM par conversation
+      - TASK_MODEL=kb-assistant
+      - ENABLE_TITLE_GENERATION=true
+      - "TITLE_GENERATION_PROMPT_TEMPLATE=Write a short title (max 6 words) in THE SAME LANGUAGE as the first human message. Only output the title.\n\n{{MESSAGES:END:2}}"
+      # UI / LLM
+      - DEFAULT_MODELS=kb-assistant
+      - DEFAULT_LOCALE=fr-FR
+      - WEBUI_SECRET_KEY=changeme-secret-key
+    depends_on:
+      ollama:
+        condition: service_healthy
+      chromadb:
+        condition: service_started
+    deploy:
+      resources:
+        limits:
+          memory: 1g
+
+  # ── 5. Gestionnaire de base de connaissance ───────────────────────────────
+  kb-manager:
+    build: ./backend
+    container_name: kb-manager
+    restart: unless-stopped
+    ports:
+      - "5000:5000"
+    volumes:
+      - kb_data:/app/data
+    env_file:
+      - .env
+    environment:
+      - PYTHONUNBUFFERED=1
+      - OPENWEBUI_URL=http://open-webui:8080
+      - CHROMA_URL=http://chromadb:8000
+      - DATA_DIR=/app/data
+      - DRIVE_SYNC_INTERVAL_MIN=${DRIVE_SYNC_INTERVAL_MIN:-20}
+    depends_on:
+      open-webui:
+        condition: service_started
+      chromadb:
+        condition: service_started
+
+volumes:
+  ollama_data:
+  chroma_data:
+  open_webui_data:
+  kb_data:
