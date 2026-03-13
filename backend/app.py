@@ -52,27 +52,6 @@ CREATABLE_EXTENSIONS = {
 # Types acceptés par la synchronisation Google Drive
 DRIVE_EXTENSIONS = {".pdf", ".docx", ".txt"}
 
-RAG_TEMPLATE_STRICT = """### Task:
-Answer using ONLY the provided context.
-
-### Rules:
-- Read all source blocks before answering.
-- Never invent names or facts that are not in context.
-- When the question asks to list people (e.g. doctors, names), return an exhaustive unique list across ALL sources.
-- Normalize duplicates (same person written multiple times) and keep one entry per person.
-- Keep the answer deterministic: use a stable order (alphabetical by full name) for lists.
-- If no matching information exists, say it clearly.
-- Respond in the same language as the user.
-
-### Context:
-{{CONTEXT}}
-
-### Question:
-{{QUERY}}
-
-### Answer:
-"""
-
 app = Flask(__name__)
 app.secret_key = os.environ["SECRET_KEY"]
 KB_USER     = os.environ["KB_USER"]
@@ -161,49 +140,6 @@ def file_hash_bytes(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()[:16]
 
 
-def normalize_text_content(filename: str, content: bytes) -> bytes:
-    """Normalise les textes plats pour éviter les coupures/espaces parasites dans les chunks."""
-    ext = Path(filename).suffix.lower()
-    if ext not in {".txt", ".md"}:
-        return content
-
-    try:
-        text = content.decode("utf-8")
-    except UnicodeDecodeError:
-        text = content.decode("latin-1", errors="replace")
-
-    text = text.replace("\r\n", "\n").replace("\r", "\n")
-    cleaned_lines: list[str] = []
-
-    for raw_line in text.split("\n"):
-        line = re.sub(r"[ \t]+", " ", raw_line).strip()
-
-        if not line:
-            if cleaned_lines and cleaned_lines[-1] != "":
-                cleaned_lines.append("")
-            continue
-
-        # Répare les retours à la ligne artificiels au milieu d'une phrase
-        if (
-            cleaned_lines
-            and cleaned_lines[-1]
-            and not re.search(r"[\.!\?:;]$", cleaned_lines[-1])
-            and line[:1].islower()
-        ):
-            cleaned_lines[-1] = f"{cleaned_lines[-1]} {line}"
-        else:
-            cleaned_lines.append(line)
-
-    normalized = "\n".join(cleaned_lines).strip()
-    normalized = re.sub(r"\n{3,}", "\n\n", normalized)
-    return normalized.encode("utf-8")
-
-
-def logical_file_hash(filename: str, content: bytes) -> str:
-    """Hash logique (normalisé pour .txt/.md) pour détecter les vrais changements sémantiques."""
-    return file_hash_bytes(normalize_text_content(filename, content))
-
-
 # ─── MIME type helpers ─────────────────────────────────────────────────────────
 MIME_MAP = {
     ".pdf":  "application/pdf",
@@ -290,37 +226,14 @@ def chroma_delete_file_collection(file_id: str) -> bool:
 
 def owui_sync_top_k() -> int:
     """
-    Compte le nombre total de chunks présents dans TOUTES les collections KB de ChromaDB
-    et met à jour RAG_TOP_K dans Open-WebUI en conséquence.
-    Ainsi le modèle reçoit toujours l'intégralité des chunks, quelle que soit
-    la taille de la base de connaissance.
+    Met à jour TOP_K dans Open-WebUI avec une valeur raisonnable.
+    Utilise la recherche sémantique (FULL_CONTEXT=False) et un seuil de pertinence
+    pour ne retourner que les chunks vraiment pertinents à la question posée.
     Retourne le nouveau TOP_K appliqué (0 en cas d'erreur).
     """
-    state = load_state()
-    total_chunks = 0
-
-    for col_name, col_info in state.get("collections", {}).items():
-        owui_col_id = col_info.get("owui_id", "")
-        if not owui_col_id:
-            continue
-        # Forcer la résolution (pas de cache ici)
-        _chroma_col_id_cache.pop(owui_col_id, None)
-        cid = _chroma_col_id(owui_col_id)
-        if not cid:
-            continue
-        try:
-            resp = http_requests.get(
-                f"{CHROMA_URL}/api/v2/tenants/{CHROMA_TENANT}/databases/{CHROMA_DB}"
-                f"/collections/{cid}/count",
-                timeout=5,
-            )
-            if resp.status_code == 200:
-                total_chunks += int(resp.text)
-        except Exception:
-            pass
-
-    # Toujours au moins 5 pour éviter un TOP_K trop bas sur une KB vide
-    new_top_k = max(total_chunks, 5)
+    # TOP_K fixe et raisonnable : assez pour couvrir une question précise,
+    # sans noyer le LLM avec des chunks hors-sujet.
+    new_top_k = 6
 
     try:
         resp = http_requests.post(
@@ -328,17 +241,15 @@ def owui_sync_top_k() -> int:
             headers=api_headers(),
             json={
                 "TOP_K": new_top_k,
-                "TOP_K_RERANKER": 0,             # pas de reranker limit
-                "RAG_FULL_CONTEXT": True,         # passe tout au modèle
-                "RELEVANCE_THRESHOLD": 0.0,       # pas de filtre de pertinence
-                "RAG_TEMPLATE": RAG_TEMPLATE_STRICT,
+                "TOP_K_RERANKER": 0,
+                "RAG_FULL_CONTEXT": False,        # sélection sémantique uniquement
+                "RELEVANCE_THRESHOLD": 0.5,       # filtre les chunks hors-sujet
             },
             timeout=10,
         )
         if resp.status_code == 200:
             print(f"[RAG] Config mise à jour → TOP_K={new_top_k}, "
-                  f"FULL_CONTEXT=True, RERANKER=0, THRESHOLD=0, TEMPLATE=strict "
-                  f"(total chunks KB : {total_chunks})")
+                  f"FULL_CONTEXT=False, THRESHOLD=0.5")
             return new_top_k
         else:
             print(f"[RAG] Échec mise à jour config ({resp.status_code}) : {resp.text[:120]}")
@@ -710,8 +621,6 @@ def ingest_file(filename: str, content: bytes, collection_name: str, col_id: str
     ext = Path(filename).suffix.lower()
     if ext in (".csv", ".xlsx"):
         content, filename = convert_tabular_to_text(filename, content)
-    # Normaliser les textes plats pour améliorer la qualité RAG
-    content = normalize_text_content(filename, content)
 
     # Nettoyer les anciens fichiers portant le même nom
     # ⚠️ Retirer de la collection EN PREMIER pour que ChromaDB supprime les vecteurs
@@ -748,8 +657,8 @@ def ingest_file(filename: str, content: bytes, collection_name: str, col_id: str
                 None,
             )
             if original:
-                ok2, err2 = owui_add_to_collection(original["id"], col_id)
-                if ok2 or err2 == "DUPLICATE":
+                ok2, _ = owui_add_to_collection(original["id"], col_id)
+                if ok2:
                     return {"ok": True, "file_id": original["id"]}
             # Contenu dupliqué, original introuvable ou non-liable
             return {"ok": False, "error": "Contenu déjà indexé dans une autre collection — faites un Repair ou supprimez le fichier source"}
@@ -1039,7 +948,7 @@ def api_upload_files(name: str):
             continue
 
         content = f.read()
-        fhash = logical_file_hash(filename, content)
+        fhash = file_hash_bytes(content)
 
         # Check if already uploaded with same hash
         existing = files_state.get(filename)
@@ -1115,7 +1024,7 @@ def api_add_url(name: str):
 
     content = f"Source : {url}\n{'='*60}\n\n{text}"
     content_bytes = content.encode("utf-8")
-    fhash = logical_file_hash(filename, content_bytes)
+    fhash = file_hash_bytes(content_bytes)
 
     # Check duplicate
     existing = files_state.get(filename)
@@ -1859,8 +1768,7 @@ def _do_drive_folder_sync(col_name: str, drive_url: str) -> dict:
                     fpath = Path(dirpath) / fname
                     if fpath.suffix.lower() not in SUPPORTED_EXTENSIONS:
                         continue
-                    raw_content = fpath.read_bytes()
-                    drive_files[fname] = (fpath, logical_file_hash(fname, raw_content))
+                    drive_files[fname] = (fpath, file_hash_bytes(fpath.read_bytes()))
 
             # ── Ajouter / mettre à jour ──────────────────────────────────
             for fname, (fpath, fhash) in drive_files.items():
