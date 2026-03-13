@@ -16,7 +16,7 @@ services:
       - OLLAMA_KEEP_ALIVE=-1
       - OLLAMA_NUM_BATCH=128
       - OLLAMA_NUM_CTX=3072
-      - OLLAMA_NUM_PREDICT=160
+      - OLLAMA_NUM_PREDICT=300
       - OLLAMA_KV_CACHE_TYPE=q4_0
       - OLLAMA_MMAP=1
     deploy:
@@ -55,13 +55,13 @@ services:
         echo 'If role requested is "delegue(s)", return only names explicitly labeled as delegue(s).' >> /tmp/Modelfile
         echo 'If role requested is "medecin(s)", return only names explicitly labeled as medecin(s).' >> /tmp/Modelfile
         echo 'If label is missing/ambiguous: reply exactly REFUS_KB_ONLY.'     >> /tmp/Modelfile
-        echo 'Max 2 short sentences.'                                           >> /tmp/Modelfile
+        echo 'List ALL matching results found in the context. Be concise.'     >> /tmp/Modelfile
         echo '"""'                                                              >> /tmp/Modelfile
         echo 'PARAMETER temperature 0'                                         >> /tmp/Modelfile
         echo 'PARAMETER top_k 10'                                              >> /tmp/Modelfile
         echo 'PARAMETER top_p 0.6'                                             >> /tmp/Modelfile
         echo 'PARAMETER num_ctx 3072'                                          >> /tmp/Modelfile
-        echo 'PARAMETER num_predict 120'                                       >> /tmp/Modelfile
+        echo 'PARAMETER num_predict 300'                                       >> /tmp/Modelfile
         echo 'PARAMETER repeat_penalty 1.12'                                   >> /tmp/Modelfile
         ollama create qwen2.5:3b-kb -f /tmp/Modelfile
 
@@ -129,7 +129,7 @@ services:
       - RAG_TOP_K=6
       - RAG_FULL_CONTEXT=false
       - ENABLE_RAG_HYBRID_SEARCH=false
-      - RAG_RELEVANCE_THRESHOLD=0.5
+      - RAG_RELEVANCE_THRESHOLD=0.3
       # Tâches secondaires
       - ENABLE_TAGS_GENERATION=false
       - TASK_MODEL=qwen2.5:3b-kb

@@ -243,13 +243,13 @@ def owui_sync_top_k() -> int:
                 "TOP_K": new_top_k,
                 "TOP_K_RERANKER": 0,
                 "RAG_FULL_CONTEXT": False,        # sélection sémantique uniquement
-                "RELEVANCE_THRESHOLD": 0.5,       # filtre les chunks hors-sujet
+                "RELEVANCE_THRESHOLD": 0.3,       # filtre les chunks hors-sujet
             },
             timeout=10,
         )
         if resp.status_code == 200:
             print(f"[RAG] Config mise à jour → TOP_K={new_top_k}, "
-                  f"FULL_CONTEXT=False, THRESHOLD=0.5")
+                  f"FULL_CONTEXT=False, THRESHOLD=0.3")
             return new_top_k
         else:
             print(f"[RAG] Échec mise à jour config ({resp.status_code}) : {resp.text[:120]}")
